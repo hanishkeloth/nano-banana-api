@@ -1,0 +1,88 @@
+version: '3.8'
+
+services:
+  nano-banana:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: nano-banana:latest
+    container_name: nano-banana-api
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+      - "9090:9090"
+    environment:
+      - NVIDIA_VISIBLE_DEVICES=all
+      - NVIDIA_DRIVER_CAPABILITIES=compute,utility
+      - CUDA_VISIBLE_DEVICES=0
+      - MODEL_NAME=${MODEL_NAME:-runwayml/stable-diffusion-v1-5}
+      - HF_TOKEN=${HF_TOKEN}
+      - DEBUG=${DEBUG:-false}
+      - USE_XFORMERS=true
+      - COMPILE_MODEL=false
+      - ENABLE_ATTENTION_SLICING=true
+      - DISABLE_SAFETY_CHECKER=${DISABLE_SAFETY_CHECKER:-false}
+      - MAX_QUEUE_SIZE=100
+      - WARM_UP_ON_START=true
+      - API_KEY=${API_KEY}
+      - ENABLE_METRICS=true
+      - LOG_LEVEL=INFO
+    volumes:
+      - ./generated_images:/app/generated_images
+      - ./logs:/app/logs
+      - ./temp:/app/temp
+      - ./profiles:/app/profiles
+      - ~/.cache/huggingface:/root/.cache/huggingface
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    networks:
+      - nano-banana-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+  redis:
+    image: redis:7-alpine
+    container_name: nano-banana-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    networks:
+      - nano-banana-network
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  nginx:
+    image: nginx:alpine
+    container_name: nano-banana-nginx
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./ssl:/etc/nginx/ssl:ro
+    depends_on:
+      - nano-banana
+    networks:
+      - nano-banana-network
+
+networks:
+  nano-banana-network:
+    driver: bridge
+
+volumes:
+  redis-data:
